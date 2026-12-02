@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Check, Hand, UsersRound, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Hand, MessageCircle, Search, UsersRound, X } from 'lucide-react';
 import type { PersonCard } from '@shared/types';
 import { api } from '@/lib/api';
+import { openMessages } from '@/lib/dm';
 import { isOnline } from '@/lib/format';
 import { useStore, setState } from '@/state/store';
-import { loadPeople, openProfile, respondToWave, setTab, wave } from '@/state/actions';
+import { loadPeople, openProfile, respondToWave, setTab, unfriendOrCancel, wave } from '@/state/actions';
 import { Sheet } from '@/components/ui/Sheet';
 import { Avatar } from '@/components/ui/Avatar';
 import { EmptyState, GhostButton, RowSkeleton, Switch, Verified } from '@/components/ui/bits';
@@ -15,6 +16,7 @@ export function PeoplePanel() {
   const { cards, loading } = useStore((s) => s.people);
   const friends = useStore((s) => s.friends);
   const [statusDraft, setStatusDraft] = useState(me?.statusLine ?? '');
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     setStatusDraft(me?.statusLine ?? '');
@@ -34,6 +36,17 @@ export function PeoplePanel() {
     void loadPeople(true);
   };
 
+  const qLower = query.trim().toLowerCase();
+  const matches = (card: PersonCard) => {
+    if (!qLower) return true;
+    const hay = `${card.user.name} ${card.user.handle} ${card.user.statusLine} ${card.sharedInterests.join(' ')} ${card.context ?? ''}`.toLowerCase();
+    return hay.includes(qLower);
+  };
+
+  const filteredCards = useMemo(() => cards.filter(matches), [cards, qLower]);
+  const filteredFriends = useMemo(() => (friends?.friends ?? []).filter(matches), [friends?.friends, qLower]);
+  const outgoing = friends?.outgoing ?? [];
+
   return (
     <Sheet open={open} onClose={() => setTab('map')} label="People" height="tall">
       <div className="px-5 pb-6">
@@ -42,7 +55,7 @@ export function PeoplePanel() {
 
         {/* Beacon */}
         {me && (
-          <div className="rounded-2xl p-[1px] gradient-brand mb-5">
+          <div className="rounded-2xl p-[1px] gradient-brand mb-4">
             <div className="bg-panel rounded-2xl p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -56,6 +69,9 @@ export function PeoplePanel() {
                   value={statusDraft}
                   onChange={(e) => setStatusDraft(e.target.value)}
                   onBlur={() => void saveStatus()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                  }}
                   maxLength={80}
                   placeholder="What are you up for? e.g. coffee after 6"
                   aria-label="Your availability status"
@@ -66,10 +82,27 @@ export function PeoplePanel() {
           </div>
         )}
 
+        {/* Search */}
+        <div className="flex items-center gap-2 glass-well rounded-xl px-3 py-2 mb-5 focus-within:border-accent/40">
+          <Search size={14} className="text-mist shrink-0" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter people, interests, status…"
+            aria-label="Search people"
+            className="flex-1 bg-transparent text-sm text-frost placeholder-faint outline-none"
+          />
+          {query && (
+            <button type="button" onClick={() => setQuery('')} aria-label="Clear people search" className="text-mist hover:text-frost cursor-pointer">
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
         {/* Incoming waves */}
         {friends && friends.incoming.length > 0 && (
           <section className="mb-5">
-            <SectionLabel>Waves for you</SectionLabel>
+            <SectionLabel>Waves for you ({friends.incoming.length})</SectionLabel>
             <div className="space-y-2">
               {friends.incoming.map((card) => (
                 <PersonRow key={card.user.id} card={card}>
@@ -102,38 +135,71 @@ export function PeoplePanel() {
           <SectionLabel>Near your vibe</SectionLabel>
           {loading && cards.length === 0 ? (
             <RowSkeleton count={3} />
-          ) : cards.length === 0 ? (
+          ) : filteredCards.length === 0 ? (
             <EmptyState
               icon={<UsersRound size={24} />}
-              title="No one around right now"
-              hint="Turn on your beacon and join a table — people find people who show up."
+              title={query ? 'No matches' : 'No one around right now'}
+              hint={query ? 'Try a different name or interest.' : 'Turn on your beacon and join a table — people find people who show up.'}
             />
           ) : (
             <div className="space-y-2">
-              {cards.map((card) => (
+              {filteredCards.map((card) => (
                 <PersonRow key={card.user.id} card={card}>
-                  <GhostButton
-                    onClick={() => void wave(card)}
-                    disabled={card.friendState === 'outgoing'}
-                    className="!px-3 !py-2 text-xs shrink-0"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Hand size={13} /> {card.friendState === 'outgoing' ? 'Waved' : 'Wave'}
-                    </span>
-                  </GhostButton>
+                  {card.friendState === 'outgoing' ? (
+                    <GhostButton
+                      onClick={() => void unfriendOrCancel(card.user.id, `Cancelled wave to ${card.user.name.split(' ')[0]}`)}
+                      className="!px-3 !py-2 text-xs shrink-0"
+                    >
+                      Waved · Cancel
+                    </GhostButton>
+                  ) : (
+                    <GhostButton onClick={() => void wave(card)} className="!px-3 !py-2 text-xs shrink-0">
+                      <span className="flex items-center gap-1.5">
+                        <Hand size={13} /> Wave
+                      </span>
+                    </GhostButton>
+                  )}
                 </PersonRow>
               ))}
             </div>
           )}
         </section>
 
-        {/* Friends */}
-        {friends && friends.friends.length > 0 && (
-          <section>
-            <SectionLabel>Your circle ({friends.friends.length})</SectionLabel>
+        {/* Outgoing waves */}
+        {outgoing.length > 0 && !qLower && (
+          <section className="mb-5">
+            <SectionLabel>Sent waves ({outgoing.length})</SectionLabel>
             <div className="space-y-2">
-              {friends.friends.map((card) => (
-                <PersonRow key={card.user.id} card={card} compact />
+              {outgoing.map((card) => (
+                <PersonRow key={card.user.id} card={card} compact>
+                  <GhostButton
+                    onClick={() => void unfriendOrCancel(card.user.id, `Cancelled wave to ${card.user.name.split(' ')[0]}`)}
+                    className="!px-3 !py-1.5 text-xs shrink-0"
+                  >
+                    Cancel
+                  </GhostButton>
+                </PersonRow>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Friends */}
+        {friends && filteredFriends.length > 0 && (
+          <section>
+            <SectionLabel>Your circle ({filteredFriends.length})</SectionLabel>
+            <div className="space-y-2">
+              {filteredFriends.map((card) => (
+                <PersonRow key={card.user.id} card={card} compact>
+                  <button
+                    type="button"
+                    onClick={() => openMessages(card.user)}
+                    aria-label={`Message ${card.user.name}`}
+                    className="w-9 h-9 rounded-xl glass flex items-center justify-center text-mist hover:text-frost cursor-pointer shrink-0 transition-colors"
+                  >
+                    <MessageCircle size={15} />
+                  </button>
+                </PersonRow>
               ))}
             </div>
           </section>

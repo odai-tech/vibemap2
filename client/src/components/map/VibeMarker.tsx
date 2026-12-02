@@ -21,13 +21,23 @@ export const VibeMarker = memo(function VibeMarker({ pin, selected }: { pin: Pin
     markerRef.current = marker;
 
     // Native listeners so clicks never bubble to the map canvas (which deselects).
+    const ping = () => {
+      const node = el.firstElementChild;
+      if (!node) return;
+      node.classList.remove('tapped');
+      // Force a reflow so the animation restarts on a repeated tap.
+      void (node as HTMLElement).offsetWidth;
+      node.classList.add('tapped');
+    };
     const onClick = (e: MouseEvent) => {
       e.stopPropagation();
+      ping();
       selectPin(pin.id);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
+        ping();
         selectPin(pin.id);
       }
     };

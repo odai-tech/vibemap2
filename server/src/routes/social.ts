@@ -5,7 +5,9 @@ import { requireAuth } from '../lib/auth.ts';
 import { rateLimit } from '../lib/ratelimit.ts';
 import { asRecord, bool, str } from '../lib/validate.ts';
 import {
+  blockedIdsFor,
   friendshipRow,
+  isBlockedBetween,
   pairKey,
   sharedInterests,
   sharedPinContexts,
@@ -50,9 +52,11 @@ export function socialRoutes(app: App): void {
     const userId = requireAuth(ctx);
     const me = toPublicUser(userRow(userId)!);
     const contexts = sharedPinContexts(userId);
+    const blocked = blockedIdsFor(userId);
 
     const cards: PersonCard[] = [];
     for (const row of usersWithRelation(userId)) {
+      if (blocked.has(row.id)) continue;
       const state = relState(userId, row);
       if (state === 'friends') continue;
       if (state === 'incoming') continue; // surfaced in the requests section instead
@@ -73,9 +77,11 @@ export function socialRoutes(app: App): void {
     const userId = requireAuth(ctx);
     const me = toPublicUser(userRow(userId)!);
     const contexts = sharedPinContexts(userId);
+    const blocked = blockedIdsFor(userId);
 
     const payload: FriendsPayload = { friends: [], incoming: [], outgoing: [] };
     for (const row of usersWithRelation(userId)) {
+      if (blocked.has(row.id)) continue;
       const state = relState(userId, row);
       if (state === 'none') continue;
       const card = toCard(row, me.interests, contexts, state);
@@ -94,6 +100,7 @@ export function socialRoutes(app: App): void {
     const targetId = str(asRecord(ctx.body).userId, 'userId', { min: 1, max: 64 });
     if (targetId === userId) throw new HttpError(400, 'You are already friends with yourself');
     if (!userRow(targetId)) throw new HttpError(404, 'User not found');
+    if (isBlockedBetween(userId, targetId)) throw new HttpError(403, 'Cannot connect with this user');
 
     const existing = friendshipRow(userId, targetId);
     if (existing?.status === 'accepted') throw new HttpError(409, 'Already friends');
@@ -146,6 +153,15 @@ export function socialRoutes(app: App): void {
       notify(targetId, 'accept', { actorId: userId, body: `${userRow(userId)!.name} accepted your wave` });
       return { state: 'friends' satisfies FriendState };
     }
+    q('DELETE FROM friendships WHERE a = ? AND b = ?').run(a, b);
+    return { state: 'none' satisfies FriendState };
+  });
+
+  /** Remove an accepted friend or cancel an outgoing wave. */
+  app.delete('/api/friends/:userId', (ctx) => {
+    const userId = requireAuth(ctx);
+    const targetId = ctx.params.userId;
+    const [a, b] = pairKey(userId, targetId);
     q('DELETE FROM friendships WHERE a = ? AND b = ?').run(a, b);
     return { state: 'none' satisfies FriendState };
   });

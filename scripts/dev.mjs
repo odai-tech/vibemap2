@@ -7,10 +7,10 @@ import { spawn } from 'node:child_process';
 
 const procs = [];
 
-function run(name, color, command, args, cwd) {
+function run(name, color, command, args, cwd, env = {}) {
   const child = spawn(command, args, {
     cwd,
-    env: { ...process.env, FORCE_COLOR: '1' },
+    env: { ...process.env, FORCE_COLOR: '1', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   procs.push(child);
@@ -47,5 +47,5 @@ function shutdown(code = 0) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
-run('api', '35', 'npm', ['run', 'dev', '--silent', '-w', 'server'], process.cwd());
+run('api', '35', 'npm', ['run', 'dev', '--silent', '-w', 'server'], process.cwd(), { PORT: '8787' });
 run('web', '36', 'npm', ['run', 'dev', '--silent', '-w', 'client'], process.cwd());

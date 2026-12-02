@@ -12,7 +12,8 @@
     "build": "npm run build -w client",
     "start": "NODE_ENV=production node --disable-warning=ExperimentalWarning server/src/index.ts",
     "seed": "node --disable-warning=ExperimentalWarning server/src/seed.ts --reset",
-    "check": "tsc -p server/tsconfig.json && tsc -p client/tsconfig.json"
+    "check": "tsc -p server/tsconfig.json && tsc -p client/tsconfig.json",
+    "test": "node --disable-warning=ExperimentalWarning --test server/tests/*.test.ts"
   },
   "devDependencies": {
     "typescript": "~5.8.2"

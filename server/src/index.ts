@@ -15,6 +15,7 @@ import { socialRoutes } from './routes/social.ts';
 import { userRoutes } from './routes/users.ts';
 import { discoveryRoutes } from './routes/discovery.ts';
 import { dmRoutes } from './routes/dm.ts';
+import { safetyRoutes } from './routes/safety.ts';
 import { seedIfEmpty } from './seed.ts';
 import { config } from './config.ts';
 
@@ -25,6 +26,7 @@ socialRoutes(app);
 userRoutes(app);
 discoveryRoutes(app);
 dmRoutes(app);
+safetyRoutes(app);
 app.get('/api/health', () => ({ ok: true, ts: Date.now() }));
 
 await seedIfEmpty();

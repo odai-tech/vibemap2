@@ -66,7 +66,7 @@ export function Sheet({
               <div className="flex justify-center pt-3 pb-1 shrink-0 cursor-grab active:cursor-grabbing">
                 <div className="w-10 h-1.5 rounded-full bg-line" />
               </div>
-              <div className={`overflow-y-auto scroll-thin overscroll-contain pb-safe${height === 'tall' ? ' flex-1 min-h-0' : ''}`}>
+              <div className={`overflow-y-auto scroll-thin overscroll-contain pb-sheet${height === 'tall' ? ' flex-1 min-h-0' : ''}`}>
                 {children}
               </div>
             </div>

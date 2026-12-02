@@ -233,8 +233,10 @@ export function scorePin(pin: PinSummary, ctx: ScoreContext): ExploreItem | null
   }
 
   // Proximity.
+  let distanceKm: number | undefined;
   if (ctx.origin) {
     const km = kmBetween(ctx.origin.lat, ctx.origin.lng, pin.lat, pin.lng);
+    distanceKm = Math.round(km * 10) / 10;
     if (km < 1) {
       score += 8;
       reasons.push({ weight: 20, text: 'A short walk away' });
@@ -263,6 +265,7 @@ export function scorePin(pin: PinSummary, ctx: ScoreContext): ExploreItem | null
     pin,
     match: Math.max(8, Math.min(99, Math.round(score))),
     reasons: sortedReasons.length > 0 ? sortedReasons : ['Something new to try'],
+    ...(distanceKm !== undefined ? { distanceKm } : {}),
   };
 }
 

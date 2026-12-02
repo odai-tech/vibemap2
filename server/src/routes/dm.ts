@@ -9,7 +9,7 @@ import { q, transaction } from '../lib/db.ts';
 import { newId, requireAuth } from '../lib/auth.ts';
 import { rateLimit } from '../lib/ratelimit.ts';
 import { asRecord, str } from '../lib/validate.ts';
-import { pairKey, toLite, userRow } from '../lib/repo.ts';
+import { blockedIdsFor, isBlockedBetween, pairKey, toLite, userRow } from '../lib/repo.ts';
 import { toUser } from '../lib/ws.ts';
 import type { DmMessage, DmThread } from '../../../shared/types.ts';
 
@@ -49,6 +49,7 @@ export function dmRoutes(app: App): void {
   /** Inbox: one row per conversation, newest first. */
   app.get('/api/dm', (ctx) => {
     const userId = requireAuth(ctx);
+    const blocked = blockedIdsFor(userId);
     const rows = q(
       `SELECT t.a, t.b, t.last_sender, t.last_body, t.last_at, t.unread_a, t.unread_b,
               u.id AS uid, u.handle, u.name, u.verified
@@ -69,13 +70,15 @@ export function dmRoutes(app: App): void {
       name: string;
       verified: number;
     }>;
-    const threads: DmThread[] = rows.map((r) => ({
-      user: { id: r.uid, handle: r.handle, name: r.name, verified: !!r.verified },
-      lastBody: r.last_body,
-      lastFromMe: r.last_sender === userId,
-      lastAt: r.last_at,
-      unread: r.a === userId ? r.unread_a : r.unread_b,
-    }));
+    const threads: DmThread[] = rows
+      .filter((r) => !blocked.has(r.uid))
+      .map((r) => ({
+        user: { id: r.uid, handle: r.handle, name: r.name, verified: !!r.verified },
+        lastBody: r.last_body,
+        lastFromMe: r.last_sender === userId,
+        lastAt: r.last_at,
+        unread: r.a === userId ? r.unread_a : r.unread_b,
+      }));
     return { threads };
   });
 
@@ -84,6 +87,7 @@ export function dmRoutes(app: App): void {
     const userId = requireAuth(ctx);
     const other = userRow(ctx.params.userId);
     if (!other) throw new HttpError(404, 'User not found');
+    if (isBlockedBetween(userId, other.id)) throw new HttpError(403, 'Conversation unavailable');
     const [a, b] = pairKey(userId, other.id);
     const before = Number(ctx.query.get('before') || Date.now() + 1);
     const rows = q(
@@ -107,6 +111,7 @@ export function dmRoutes(app: App): void {
     const other = userRow(ctx.params.userId);
     if (!other) throw new HttpError(404, 'User not found');
     if (other.id === userId) throw new HttpError(400, 'You cannot message yourself');
+    if (isBlockedBetween(userId, other.id)) throw new HttpError(403, 'You cannot message this user');
     const body = str(asRecord(ctx.body).body, 'message', { min: 1, max: 1000 });
 
     const [a, b] = pairKey(userId, other.id);

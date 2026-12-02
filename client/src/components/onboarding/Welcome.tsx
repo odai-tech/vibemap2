@@ -116,25 +116,54 @@ export function Welcome() {
               <div className="mt-5 space-y-3">
                 {mode === 'signup' && (
                   <div className="grid grid-cols-2 gap-2.5">
-                    <Field label="Name" id="f-name" value={name} onChange={setName} placeholder="Alex Rivera" />
+                    <Field
+                      label="Name"
+                      id="f-name"
+                      value={name}
+                      onChange={(v) => {
+                        setName(v);
+                        if (error) setError('');
+                      }}
+                      placeholder="Alex Rivera"
+                      autoComplete="name"
+                    />
                     <Field
                       label="Handle"
                       id="f-handle"
                       value={handle}
-                      onChange={(v) => setHandle(v.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                      onChange={(v) => {
+                        setHandle(v.toLowerCase().replace(/[^a-z0-9_]/g, ''));
+                        if (error) setError('');
+                      }}
                       placeholder="alex"
                       prefix="@"
+                      autoComplete="username"
                     />
                   </div>
                 )}
-                <Field label="Email" id="f-email" type="email" value={email} onChange={setEmail} placeholder="you@city.com" />
+                <Field
+                  label="Email"
+                  id="f-email"
+                  type="email"
+                  value={email}
+                  onChange={(v) => {
+                    setEmail(v);
+                    if (error) setError('');
+                  }}
+                  placeholder="you@city.com"
+                  autoComplete="email"
+                />
                 <Field
                   label="Password"
                   id="f-pass"
                   type="password"
                   value={password}
-                  onChange={setPassword}
+                  onChange={(v) => {
+                    setPassword(v);
+                    if (error) setError('');
+                  }}
                   placeholder={mode === 'signup' ? 'At least 8 characters' : '••••••••'}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 />
 
                 {mode === 'signup' && (
@@ -251,6 +280,7 @@ function Field({
   placeholder,
   type = 'text',
   prefix,
+  autoComplete,
 }: {
   label: string;
   id: string;
@@ -259,6 +289,7 @@ function Field({
   placeholder: string;
   type?: string;
   prefix?: string;
+  autoComplete?: string;
 }) {
   return (
     <div>
@@ -273,6 +304,7 @@ function Field({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          autoComplete={autoComplete}
           required
           className="w-full bg-transparent py-3 text-sm text-frost placeholder-faint outline-none"
         />

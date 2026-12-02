@@ -152,6 +152,7 @@ export interface ExploreItem {
   /** 0..100 match percentage */
   match: number;
   reasons: string[];
+  distanceKm?: number;
 }
 
 export type FriendState = 'none' | 'outgoing' | 'incoming' | 'friends';
@@ -161,12 +162,39 @@ export interface UserProfile {
   user: PublicUser;
   stats: UserStats;
   friendState: FriendState;
+  /** True when the viewer has blocked this user. */
+  blockedByMe?: boolean;
   /** Interests the viewer has in common with this user. */
   sharedInterests: string[];
   /** e.g. "Both in “Rooftop Sunset Jam”" */
   context: string | null;
   /** Active pins this user is hosting. */
   pins: PinSummary[];
+}
+
+export interface BlockedUser extends UserLite {
+  blockedAt: number;
+}
+
+export const REPORT_TARGETS = ['pin', 'user', 'message', 'dm'] as const;
+export type ReportTarget = (typeof REPORT_TARGETS)[number];
+
+export const REPORT_REASONS = ['spam', 'harassment', 'unsafe', 'fake', 'other'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+export interface ReportBody {
+  targetType: ReportTarget;
+  targetId: string;
+  reason: ReportReason;
+  details?: string;
+}
+
+export interface UpdatePinBody {
+  title?: string;
+  description?: string;
+  tags?: string[];
+  startsAt?: number | null;
+  capacity?: number | null;
 }
 
 /* ---------------- direct messages ---------------- */
@@ -211,7 +239,7 @@ export type ServerEvent =
   | { t: 'hello'; online: number }
   | { t: 'presence'; online: number }
   | { t: 'pin:new'; pin: PinSummary }
-  | { t: 'pin:update'; pinId: string; attendees: number; memberPreview: UserLite[] }
+  | { t: 'pin:update'; pinId: string; attendees: number; memberPreview: UserLite[]; pin?: PinSummary }
   | { t: 'pin:remove'; pinId: string }
   | { t: 'chat'; message: ChatMessage }
   | { t: 'dm'; message: DmMessage; from: UserLite }

@@ -1,7 +1,10 @@
 /** Reconnecting WebSocket client wired into the store. */
 import { setState, toast, upsertPins, removePin, getState } from '@/state/store';
+import { triggerBrowserAlert } from '@/state/actions';
 import { handleDmEvent } from './dm';
-import type { ChatMessage, ClientEvent, ServerEvent } from '@shared/types';
+import type { ChatMessage, ClientEvent, PinSummary, ServerEvent } from '@shared/types';
+import { celebrate } from './celebrate';
+import { getMapInstance } from './mapRef';
 
 let socket: WebSocket | null = null;
 let retries = 0;
@@ -24,6 +27,19 @@ export function subscribePin(pinId: string): () => void {
   return () => wsSend({ t: 'unsub', pinId });
 }
 
+/**
+ * A vibe that appears while you are watching gets its category's burst right
+ * where it landed — but only if it landed somewhere you can actually see.
+ */
+function announceOnMap(pin: PinSummary): void {
+  const map = getMapInstance();
+  if (!map) return;
+  const p = map.project([pin.lng, pin.lat]);
+  const pad = 60;
+  if (p.x < -pad || p.y < -pad || p.x > innerWidth + pad || p.y > innerHeight + pad) return;
+  celebrate(pin.category, p.x, p.y);
+}
+
 function handle(event: ServerEvent): void {
   switch (event.t) {
     case 'hello':
@@ -35,11 +51,15 @@ function handle(event: ServerEvent): void {
       const me = getState().me;
       if (me && event.pin.author.id !== me.id) {
         toast(`New vibe dropped: “${event.pin.title}”`, 'info');
+        announceOnMap(event.pin);
       }
       break;
     }
     case 'pin:update':
       setState((s) => {
+        if (event.pin) {
+          return { pins: { ...s.pins, [event.pinId]: event.pin } };
+        }
         const pin = s.pins[event.pinId];
         if (!pin) return {};
         return {
@@ -58,6 +78,9 @@ function handle(event: ServerEvent): void {
       break;
     case 'dm':
       handleDmEvent(event.message, event.from);
+      if (getState().me?.id !== event.message.from) {
+        triggerBrowserAlert(`Message from ${event.from.name}`, event.message.body.slice(0, 100));
+      }
       break;
     case 'notification':
       setState((s) => ({
@@ -65,6 +88,7 @@ function handle(event: ServerEvent): void {
         notifications: s.notifLoaded ? [event.notification, ...s.notifications] : s.notifications,
       }));
       toast(event.notification.body, 'info');
+      triggerBrowserAlert('VibeMap', event.notification.body);
       break;
   }
 }

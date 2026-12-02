@@ -2,9 +2,12 @@ import type { StyleSpecification } from 'maplibre-gl';
 
 /**
  * Basemap styles — all free, keyless, worldwide sources.
- *  - satellite: Esri World Imagery + CARTO label overlay (realistic hybrid)
- *  - midnight:  CARTO Dark Matter (rich night city mode)
- *  - daylight:  CARTO Voyager (colorful day mode)
+ *  - satellite: Esri World Imagery + place-name overlay (realistic hybrid)
+ *  - midnight:  Esri Dark Gray Canvas (night city mode)
+ *  - daylight:  Esri World Street Map (colorful day mode)
+ * CARTO's basemaps were dropped in Sept 2026: they now stamp every tile, at
+ * every zoom, with "API KEY REQUIRED". Esri serves these keyless, and its
+ * dark tile is ~4x smaller over the wire (13KB vs 55KB).
  * Every style runs on the globe projection with an atmosphere halo.
  */
 export type MapStyleId = 'satellite' | 'midnight' | 'daylight';
@@ -27,11 +30,12 @@ export const MAP_STYLE_META: Record<MapStyleId, { label: string; hint: string; t
   },
 };
 
-const CARTO_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
 const ESRI_ATTRIBUTION = 'Imagery &copy; Esri, Maxar, Earthstar Geographics';
+const ESRI_MAP_ATTRIBUTION = '&copy; <a href="https://www.esri.com/">Esri</a>, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
-function cartoTiles(style: string): string[] {
-  return ['a', 'b', 'c', 'd'].map((s) => `https://${s}.basemaps.cartocdn.com/${style}/{z}/{x}/{y}@2x.png`);
+/** Esri tiles are addressed {z}/{y}/{x} — row before column, unlike XYZ. */
+function esriTiles(service: string): string[] {
+  return [`https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`];
 }
 
 /** Night-side atmosphere: deep space fading into a blue halo around the globe. */
@@ -71,10 +75,10 @@ export function buildMapStyle(id: MapStyleId): StyleSpecification {
         },
         labels: {
           type: 'raster',
-          tiles: cartoTiles('dark_only_labels'),
+          tiles: esriTiles('Reference/World_Boundaries_and_Places'),
           tileSize: 256,
-          maxzoom: 20,
-          attribution: CARTO_ATTRIBUTION,
+          maxzoom: 19,
+          attribution: ESRI_MAP_ATTRIBUTION,
         },
       },
       layers: [
@@ -99,10 +103,10 @@ export function buildMapStyle(id: MapStyleId): StyleSpecification {
       sources: {
         basemap: {
           type: 'raster',
-          tiles: cartoTiles('dark_all'),
+          tiles: esriTiles('Canvas/World_Dark_Gray_Base'),
           tileSize: 256,
-          maxzoom: 20,
-          attribution: CARTO_ATTRIBUTION,
+          maxzoom: 16,
+          attribution: ESRI_MAP_ATTRIBUTION,
         },
       },
       layers: [
@@ -119,10 +123,10 @@ export function buildMapStyle(id: MapStyleId): StyleSpecification {
     sources: {
       basemap: {
         type: 'raster',
-        tiles: cartoTiles('rastertiles/voyager'),
+        tiles: esriTiles('World_Street_Map'),
         tileSize: 256,
-        maxzoom: 20,
-        attribution: CARTO_ATTRIBUTION,
+        maxzoom: 19,
+        attribution: ESRI_MAP_ATTRIBUTION,
       },
     },
     layers: [

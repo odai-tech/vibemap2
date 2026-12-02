@@ -22,7 +22,7 @@ export function BottomNav() {
 
   return (
     <nav
-      className="fixed bottom-0 inset-x-0 z-[520] md:hidden pointer-events-none"
+      className="fixed bottom-0 inset-x-0 z-[620] md:hidden pointer-events-none"
       aria-label="Primary"
     >
       <div className="mx-3 mb-3 pb-safe pointer-events-auto">
@@ -109,7 +109,7 @@ export function SideRail() {
 
   return (
     <nav
-      className="hidden md:flex fixed left-4 top-1/2 -translate-y-1/2 z-[520] flex-col items-center gap-2 glass-strong rounded-3xl p-2 shadow-2xl shadow-black/50"
+      className="hidden md:flex fixed left-4 top-1/2 -translate-y-1/2 z-[620] flex-col items-center gap-2 glass-strong rounded-3xl p-2 shadow-2xl shadow-black/50"
       aria-label="Primary"
     >
       {TABS.map((t) => (
@@ -203,7 +203,7 @@ export function MapFabs() {
   const [styleOpen, setStyleOpen] = useState(false);
 
   return (
-    <div className="fixed right-3 md:right-5 bottom-28 md:bottom-10 z-[510] flex flex-col gap-2.5 items-end">
+    <div className="fixed right-3 md:right-5 bottom-28 md:bottom-10 z-[510] flex flex-col gap-2.5 items-end pb-safe px-safe">
       <Fab label="Vibe radar" active={radarPhase !== 'idle'} onClick={() => void runRadar()} glow>
         <Radar size={20} className={radarPhase === 'scanning' ? 'animate-spin' : ''} />
       </Fab>

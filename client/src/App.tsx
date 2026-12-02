@@ -1,10 +1,9 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Zap } from 'lucide-react';
 import { useStore, setState, getState } from '@/state/store';
 import { boot, cancelCreating } from '@/state/actions';
 import { Welcome } from '@/components/onboarding/Welcome';
-import { MapView } from '@/components/map/MapView';
 import { RadarCard } from '@/components/map/RadarCard';
 import { TopBar } from '@/components/shell/TopBar';
 import { BottomNav, MapFabs, SideRail } from '@/components/shell/Nav';
@@ -17,7 +16,10 @@ import { ActivityPanel } from '@/components/sheets/ActivityPanel';
 import { ProfilePanel } from '@/components/sheets/ProfilePanel';
 import { UserProfileSheet } from '@/components/sheets/UserProfileSheet';
 import { MessagesSheet } from '@/components/sheets/MessagesSheet';
+import { ReportDialog } from '@/components/sheets/ReportDialog';
 import { GradientButton, GhostButton } from '@/components/ui/bits';
+
+const MapView = lazy(() => import('@/components/map/MapView').then((m) => ({ default: m.MapView })));
 
 /** Confirm bar shown while aiming the crosshair at a location. */
 function CreateConfirmBar() {
@@ -83,7 +85,9 @@ export default function App() {
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-ink">
-      <MapView />
+      <Suspense fallback={<div className="absolute inset-0 map-space" />}>
+        <MapView />
+      </Suspense>
       <TopBar />
       <RadarCard />
       <MapFabs />
@@ -99,6 +103,7 @@ export default function App() {
       <ProfilePanel />
       <UserProfileSheet />
       <MessagesSheet />
+      <ReportDialog />
 
       <Toasts />
     </div>

@@ -1,7 +1,32 @@
 import { api, ApiError } from '@/lib/api';
 import { connectWs, disconnectWs } from '@/lib/ws';
-import { flyTo, getState, removePin, resetStore, setState, toast, upsertPins, type ExploreWhen, type Tab } from './store';
-import type { CreatePinBody, PersonCard, PinSummary, RegisterBody } from '@shared/types';
+import {
+  flyTo,
+  getState,
+  removePin,
+  resetStore,
+  setBrowserAlerts,
+  setState,
+  toast,
+  upsertPins,
+  type ExploreWhen,
+  type ReportDraft,
+  type Tab,
+} from './store';
+import type { CreatePinBody, PersonCard, PinSummary, RegisterBody, ReportReason, UpdatePinBody } from '@shared/types';
+
+function applyDeepLink(): void {
+  const params = new URLSearchParams(window.location.search);
+  const pinId = params.get('pin');
+  const userId = params.get('user');
+  if (pinId) {
+    const pin = getState().pins[pinId];
+    if (pin) openPinFromList(pin);
+    else setState({ selectedPinId: pinId });
+  } else if (userId) {
+    setState({ viewProfileId: userId });
+  }
+}
 
 /* ---------------- boot & auth ---------------- */
 
@@ -10,7 +35,8 @@ export async function boot(): Promise<void> {
     const { user, unread, unreadDm } = await api.me();
     setState((s) => ({ boot: 'ready', me: user, unread, dm: { ...s.dm, unread: unreadDm } }));
     connectWs();
-    void refreshPins();
+    await refreshPins();
+    applyDeepLink();
   } catch {
     setState({ boot: 'guest' });
   }
@@ -20,6 +46,7 @@ async function enter(user: Awaited<ReturnType<typeof api.me>>['user'], greeting:
   setState({ boot: 'ready', me: user });
   connectWs();
   await refreshPins();
+  applyDeepLink();
   const { unread, unreadDm } = await api.me().catch(() => ({ unread: 0, unreadDm: 0 }));
   setState((s) => ({ unread, dm: { ...s.dm, unread: unreadDm } }));
   toast(greeting, 'success');
@@ -63,10 +90,19 @@ export async function refreshPins(): Promise<void> {
 
 export function selectPin(pinId: string | null): void {
   setState({ selectedPinId: pinId, creating: false });
+  const url = new URL(window.location.href);
+  if (pinId) url.searchParams.set('pin', pinId);
+  else url.searchParams.delete('pin');
+  url.searchParams.delete('user');
+  window.history.replaceState(null, '', url.pathname + url.search);
 }
 
 export function openPinFromList(pin: PinSummary): void {
-  setState({ tab: 'map', selectedPinId: pin.id });
+  setState({ tab: 'map', profileOpen: false, viewProfileId: null, selectedPinId: pin.id });
+  const url = new URL(window.location.href);
+  url.searchParams.set('pin', pin.id);
+  url.searchParams.delete('user');
+  window.history.replaceState(null, '', url.pathname + url.search);
   // Offset south so the bottom sheet doesn't cover the marker.
   flyTo(pin.lat - 0.0022, pin.lng, 15.5);
 }
@@ -75,7 +111,17 @@ export async function createPin(body: CreatePinBody): Promise<PinSummary> {
   const { pin } = await api.createPin(body);
   upsertPins([pin]);
   setState({ draftLocation: null, creating: false, selectedPinId: pin.id });
+  invalidateExplore();
   toast('Pin dropped — you are hosting', 'success');
+  return pin;
+}
+
+export async function updatePin(pinId: string, body: UpdatePinBody): Promise<PinSummary> {
+  const { pin } = await api.updatePin(pinId, body);
+  upsertPins([pin]);
+  setState({ editingPinId: null });
+  invalidateExplore();
+  toast('Pin updated', 'success');
   return pin;
 }
 
@@ -88,12 +134,34 @@ export async function joinPin(pinId: string): Promise<void> {
 export async function leavePin(pinId: string): Promise<void> {
   const { pin } = await api.leavePin(pinId);
   upsertPins([pin]);
+  invalidateExplore();
 }
 
 export async function deletePin(pinId: string): Promise<void> {
   await api.deletePin(pinId);
   removePin(pinId);
+  invalidateExplore();
   toast('Pin removed', 'info');
+}
+
+export async function sharePin(pin: PinSummary): Promise<void> {
+  const url = new URL(window.location.href);
+  url.search = `?pin=${encodeURIComponent(pin.id)}`;
+  const shareUrl = url.toString();
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: pin.title, text: `Check out "${pin.title}" on VibeMap`, url: shareUrl });
+      return;
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    toast('Pin link copied to clipboard', 'success');
+  } catch {
+    toast('Could not copy link', 'error');
+  }
 }
 
 /* ---------------- radar ---------------- */
@@ -125,14 +193,23 @@ export function invalidateExplore(): void {
   setState((s) => ({ explore: { ...s.explore, loadedAt: 0 } }));
 }
 
+function currentOrigin(): { lat: number; lng: number } | null {
+  const { userLocation, bbox } = getState();
+  if (userLocation) return userLocation;
+  if (!bbox) return null;
+  const [w, s, e, n] = bbox.split(',').map(Number);
+  if ([w, s, e, n].some((v) => !Number.isFinite(v))) return null;
+  return { lat: (s + n) / 2, lng: (w + e) / 2 };
+}
+
 export async function loadExplore(when?: ExploreWhen): Promise<void> {
   const s = getState();
   const target = when ?? s.explore.when;
   if (when === undefined && s.explore.loadedAt > Date.now() - 45_000) return;
   setState({ explore: { ...s.explore, when: target, loading: true } });
   try {
-    const { items } = await api.explore(target);
-    setState((cur) => ({ explore: { when: target, items, loading: false, loadedAt: Date.now() } }));
+    const { items } = await api.explore(target, currentOrigin());
+    setState({ explore: { when: target, items, loading: false, loadedAt: Date.now() } });
   } catch {
     setState((cur) => ({ explore: { ...cur.explore, loading: false } }));
   }
@@ -167,6 +244,115 @@ export async function respondToWave(userId: string, accept: boolean): Promise<vo
   await api.respond(userId, accept);
   if (accept) toast('New friend added', 'success');
   await loadPeople(true);
+}
+
+export async function unfriendOrCancel(userId: string, label: string): Promise<void> {
+  await api.unfriend(userId);
+  toast(label, 'info');
+  await loadPeople(true);
+}
+
+/* ---------------- profile & my vibes ---------------- */
+
+export async function loadMyPins(): Promise<void> {
+  setState((s) => ({ myPins: { ...s.myPins, loading: true } }));
+  try {
+    const { hosted, joined } = await api.myPins();
+    setState({ myPins: { hosted, joined, loading: false } });
+  } catch {
+    setState((s) => ({ myPins: { ...s.myPins, loading: false } }));
+  }
+}
+
+export async function toggleBrowserAlerts(enable: boolean): Promise<void> {
+  if (!enable) {
+    setBrowserAlerts(false);
+    toast('Browser alerts paused', 'info');
+    return;
+  }
+  if (!('Notification' in window)) {
+    toast('Notifications are not supported in this browser', 'error');
+    return;
+  }
+  if (Notification.permission === 'granted') {
+    setBrowserAlerts(true);
+    toast('Live browser alerts enabled', 'success');
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    toast('Notifications are blocked in your browser site settings', 'error');
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm === 'granted') {
+    setBrowserAlerts(true);
+    toast('Live browser alerts enabled', 'success');
+  } else {
+    setBrowserAlerts(false);
+    toast('Notification permission not granted', 'info');
+  }
+}
+
+export function triggerBrowserAlert(title: string, body: string): void {
+  if (!getState().browserAlerts) return;
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  if (!document.hidden) return;
+  try {
+    new Notification(title, { body, icon: '/icon-192.png' });
+  } catch {
+    /* ignore in unsupported contexts */
+  }
+}
+
+/* ---------------- trust & safety ---------------- */
+
+export async function loadBlocks(): Promise<void> {
+  try {
+    const { blocks } = await api.blocks();
+    setState({ blocks });
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function blockUser(userId: string, name: string): Promise<void> {
+  await api.blockUser(userId);
+  setState((s) => ({
+    viewProfileId: s.viewProfileId === userId ? null : s.viewProfileId,
+    dm:
+      s.dm.withUser?.id === userId
+        ? { ...s.dm, open: false, withUser: null, threads: s.dm.threads.filter((t) => t.user.id !== userId) }
+        : { ...s.dm, threads: s.dm.threads.filter((t) => t.user.id !== userId) },
+  }));
+  invalidateExplore();
+  await Promise.all([refreshPins(), loadPeople(true), loadBlocks()]);
+  toast(`Blocked ${name.split(' ')[0]}`, 'info');
+}
+
+export async function unblockUser(userId: string, name: string): Promise<void> {
+  await api.unblockUser(userId);
+  setState((s) => ({ blocks: s.blocks.filter((b) => b.id !== userId) }));
+  invalidateExplore();
+  await Promise.all([refreshPins(), loadPeople(true)]);
+  toast(`Unblocked ${name.split(' ')[0]}`, 'success');
+}
+
+export function openReport(draft: ReportDraft): void {
+  setState({ reportDraft: draft });
+}
+
+export function closeReport(): void {
+  setState({ reportDraft: null });
+}
+
+export async function submitReport(reason: ReportReason, details: string): Promise<void> {
+  const draft = getState().reportDraft;
+  if (!draft) return;
+  const res = await api.report({ targetType: draft.targetType, targetId: draft.targetId, reason, details });
+  if (res.hiddenPinId) removePin(res.hiddenPinId);
+  setState({ reportDraft: null });
+  invalidateExplore();
+  toast('Report submitted — thank you for keeping VibeMap safe', 'success');
 }
 
 /* ---------------- notifications ---------------- */
@@ -204,11 +390,15 @@ export function setTab(tab: Tab): void {
 }
 
 export function startCreating(): void {
-  setState({ creating: true, selectedPinId: null, tab: 'map', draftLocation: null });
+  setState({ creating: true, selectedPinId: null, tab: 'map', draftLocation: null, editingPinId: null });
+}
+
+export function startEditingPin(pinId: string): void {
+  setState({ editingPinId: pinId, creating: false, draftLocation: null });
 }
 
 export function cancelCreating(): void {
-  setState({ creating: false, draftLocation: null });
+  setState({ creating: false, draftLocation: null, editingPinId: null });
 }
 
 export function locateMe(): void {
@@ -219,7 +409,9 @@ export function locateMe(): void {
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       const { latitude, longitude } = pos.coords;
+      setState({ userLocation: { lat: latitude, lng: longitude } });
       flyTo(latitude, longitude, 15);
+      invalidateExplore();
       void api.beacon(latitude, longitude).catch(() => undefined);
     },
     () => toast('Could not get your location', 'error'),

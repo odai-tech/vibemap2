@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import type { ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { BadgeCheck, Loader2 } from 'lucide-react';
 import { CATEGORY_META } from '@shared/vibes';
 import type { VibeCategory } from '@shared/types';
@@ -107,6 +107,7 @@ export function Verified({ size = 14 }: { size?: number }) {
 /* ---------------- Match ring ---------------- */
 
 export function MatchRing({ value, size = 46 }: { value: number; size?: number }) {
+  const gradId = useId();
   const r = (size - 6) / 2;
   const c = 2 * Math.PI * r;
   return (
@@ -118,7 +119,7 @@ export function MatchRing({ value, size = 46 }: { value: number; size?: number }
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="url(#matchGradient)"
+          stroke={`url(#${gradId})`}
           strokeWidth="4"
           strokeLinecap="round"
           strokeDasharray={c}
@@ -126,7 +127,7 @@ export function MatchRing({ value, size = 46 }: { value: number; size?: number }
           style={{ transition: 'stroke-dashoffset 0.8s cubic-bezier(0.4,0,0.2,1)' }}
         />
         <defs>
-          <linearGradient id="matchGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#FFC24B" />
             <stop offset="100%" stopColor="#FF6A3C" />
           </linearGradient>
@@ -191,5 +192,78 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
         )}
       />
     </button>
+  );
+}
+
+/* ---------------- Native modal confirmation dialog ---------------- */
+
+export function ConfirmDialog({
+  open,
+  title,
+  body,
+  confirmLabel,
+  danger = true,
+  busy = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  body: string;
+  confirmLabel: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dlg = ref.current;
+    if (!dlg) return;
+    if (open && !dlg.open) {
+      dlg.showModal();
+    } else if (!open && dlg.open) {
+      dlg.close();
+    }
+  }, [open]);
+
+  if (!open) return null;
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onClose={() => {
+        if (ref.current) ref.current.returnValue = '';
+        onCancel();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) onCancel();
+      }}
+      className="m-auto w-[min(380px,calc(100vw-2rem))] rounded-3xl glass-strong p-5 text-frost backdrop:bg-black/65 backdrop:backdrop-blur-xs shadow-2xl"
+    >
+      <h3 id={titleId} className="font-display font-bold text-lg leading-snug">
+        {title}
+      </h3>
+      <p className="mt-2 text-sm text-mist leading-relaxed">{body}</p>
+      <div className="mt-5 flex gap-2.5 justify-end">
+        <GhostButton onClick={onCancel} className="!py-2.5">
+          Cancel
+        </GhostButton>
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={busy}
+          className={clsx(
+            'rounded-2xl px-4 py-2.5 text-sm font-display font-bold text-white cursor-pointer transition-all disabled:opacity-50',
+            danger ? 'bg-ember hover:brightness-110' : 'gradient-brand hover:brightness-110',
+          )}
+        >
+          {busy ? 'Working…' : confirmLabel}
+        </button>
+      </div>
+    </dialog>
   );
 }

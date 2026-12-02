@@ -9,6 +9,7 @@ import { q } from './db.ts';
 import { EVENT_LINGER_MS } from '../../../shared/vibes.ts';
 import type {
   AppNotification,
+  BlockedUser,
   ChatMessage,
   Me,
   NotificationKind,
@@ -390,4 +391,44 @@ export function sharedPinContexts(userId: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const r of rows) out.set(r.other_id, `Both in “${r.title}”`);
   return out;
+}
+
+/* ---------------- trust & safety ---------------- */
+
+/** All user IDs blocked by or blocking `userId`. */
+export function blockedIdsFor(userId: string): Set<string> {
+  const rows = q(
+    'SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?',
+  ).all(userId, userId) as Array<{ blocker_id: string; blocked_id: string }>;
+  const out = new Set<string>();
+  for (const r of rows) {
+    out.add(r.blocker_id === userId ? r.blocked_id : r.blocker_id);
+  }
+  return out;
+}
+
+export function isBlockedBetween(u1: string, u2: string): boolean {
+  return !!q(
+    'SELECT 1 AS x FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)',
+  ).get(u1, u2, u2, u1);
+}
+
+export function didUserBlock(blockerId: string, blockedId: string): boolean {
+  return !!q('SELECT 1 AS x FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(blockerId, blockedId);
+}
+
+export function blockedUsersList(userId: string): BlockedUser[] {
+  const rows = q(
+    `SELECT u.id, u.handle, u.name, u.verified, b.created_at AS blocked_at
+     FROM user_blocks b JOIN users u ON u.id = b.blocked_id
+     WHERE b.blocker_id = ? ORDER BY b.created_at DESC`,
+  ).all(userId) as unknown as Array<LiteRow & { blocked_at: number }>;
+  return rows.map((r) => ({ ...toLite(r), blockedAt: r.blocked_at }));
+}
+
+export function reportedPinIdsFor(userId: string): Set<string> {
+  const rows = q("SELECT target_id FROM reports WHERE reporter_id = ? AND target_type = 'pin'").all(userId) as Array<{
+    target_id: string;
+  }>;
+  return new Set(rows.map((r) => r.target_id));
 }

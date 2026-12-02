@@ -1,30 +1,67 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
-import { MessageCircle, Search, X, Zap } from 'lucide-react';
+import { MessageCircle, Radio, Search, X, Zap } from 'lucide-react';
 import { useStore, setState } from '@/state/store';
 import { openMessages } from '@/lib/dm';
 import { Avatar } from '@/components/ui/Avatar';
-import { VIBE_CATEGORIES } from '@shared/types';
-import { CATEGORY_META } from '@shared/vibes';
+import { PIN_TYPES, VIBE_CATEGORIES } from '@shared/types';
+import { CATEGORY_META, TYPE_META } from '@shared/vibes';
 
 export function TopBar() {
   const me = useStore((s) => s.me);
   const online = useStore((s) => s.online);
   const dmUnread = useStore((s) => s.dm.unread);
+  const pins = useStore((s) => s.pins);
   const searchQuery = useStore((s) => s.searchQuery);
   const filterCategory = useStore((s) => s.filterCategory);
+  const filterType = useStore((s) => s.filterType);
+  const liveOnly = useStore((s) => s.liveOnly);
   const [searchOpen, setSearchOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if ((e.key === '/' && !inInput) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        setSearchOpen(true);
+        requestAnimationFrame(() => inputRef.current?.focus());
+      } else if (e.key === 'Escape' && document.activeElement === inputRef.current) {
+        if (searchQuery) setState({ searchQuery: '' });
+        else inputRef.current?.blur();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [searchQuery]);
+
+  const matchCount = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return Object.values(pins).filter((p) => {
+      if (filterCategory !== 'ALL' && p.category !== filterCategory) return false;
+      if (filterType !== 'ALL' && p.type !== filterType) return false;
+      if (liveOnly && !p.live) return false;
+      if (q) {
+        const hay = `${p.title} ${p.description} ${p.tags.join(' ')} ${CATEGORY_META[p.category].label} ${p.author.name} ${p.author.handle}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).length;
+  }, [pins, filterCategory, filterType, liveOnly, searchQuery]);
+
+  const hasFilters = filterCategory !== 'ALL' || filterType !== 'ALL' || liveOnly || searchQuery.trim().length > 0;
 
   return (
     <div className="absolute top-0 inset-x-0 z-[500] pointer-events-none">
-      <div className="px-3 pt-3 md:px-5 md:pt-4 space-y-2.5">
+      <div className="px-3 md:px-5 space-y-2.5 pt-safe px-safe">
         {/* Bar */}
         <div className="glass-strong rounded-2xl pl-3 pr-2 py-2 flex items-center gap-3 max-w-3xl mx-auto pointer-events-auto shadow-xl shadow-black/30">
           <button
             type="button"
             className="flex items-center gap-2 cursor-pointer shrink-0"
-            onClick={() => setState({ searchQuery: '', filterCategory: 'ALL' })}
-            aria-label="VibeMap home"
+            onClick={() => setState({ searchQuery: '', filterCategory: 'ALL', filterType: 'ALL', liveOnly: false })}
+            aria-label="VibeMap home — reset filters"
           >
             <span className="w-8 h-8 rounded-xl gradient-brand flex items-center justify-center shadow-[0_0_18px_rgba(255,106,60,0.45)]">
               <Zap size={16} className="text-white fill-white relative z-10" />
@@ -44,11 +81,12 @@ export function TopBar() {
             >
               <Search size={15} className="text-mist shrink-0" />
               <input
+                ref={inputRef}
                 value={searchQuery}
                 onChange={(e) => setState({ searchQuery: e.target.value })}
                 onFocus={() => setSearchOpen(true)}
                 onBlur={() => setSearchOpen(false)}
-                placeholder="Search vibes, tags, people…"
+                placeholder="Search vibes, tags, people… (/)"
                 aria-label="Search the map"
                 className={clsx(
                   'bg-transparent outline-none text-sm text-frost placeholder-faint min-w-0',
@@ -75,9 +113,10 @@ export function TopBar() {
                 'items-center gap-1.5 text-[11px] font-semibold text-mist glass-well rounded-full px-2.5 py-1.5',
                 searchOpen ? 'hidden md:flex' : 'hidden xs:flex sm:flex',
               )}
+              title={`${online} live users · ${matchCount} matching vibes`}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-live shadow-[0_0_8px_#3DDC97]" />
-              {online} live
+              {online} live · {matchCount}
             </span>
             <button
               type="button"
@@ -105,8 +144,35 @@ export function TopBar() {
           </div>
         </div>
 
-        {/* Category chips */}
+        {/* Category + quick filters */}
         <div className="flex gap-1.5 overflow-x-auto pb-1 max-w-3xl mx-auto pointer-events-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <button
+            type="button"
+            onClick={() => setState({ liveOnly: !liveOnly })}
+            className={clsx(
+              'shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-all duration-200 cursor-pointer border flex items-center gap-1.5',
+              liveOnly ? 'bg-live/20 border-live/60 text-live shadow-lg' : 'glass text-mist hover:text-frost',
+            )}
+          >
+            <Radio size={12} className={liveOnly ? 'animate-pulse' : ''} /> Live now
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const order = ['ALL', ...PIN_TYPES] as const;
+              const next = order[(order.indexOf(filterType) + 1) % order.length];
+              setState({ filterType: next });
+            }}
+            className={clsx(
+              'shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-all duration-200 cursor-pointer border',
+              filterType !== 'ALL' ? 'bg-accent/20 border-accent/60 text-accent2' : 'glass text-mist hover:text-frost',
+            )}
+            title="Cycle pin type filter"
+          >
+            {filterType === 'ALL' ? 'All types' : `${TYPE_META[filterType].label}s`}
+          </button>
+
           <FilterChip active={filterCategory === 'ALL'} onClick={() => setState({ filterCategory: 'ALL' })} color="#FFB45C">
             All vibes
           </FilterChip>
@@ -120,6 +186,15 @@ export function TopBar() {
               {CATEGORY_META[cat].label}
             </FilterChip>
           ))}
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={() => setState({ searchQuery: '', filterCategory: 'ALL', filterType: 'ALL', liveOnly: false })}
+              className="shrink-0 rounded-full px-2.5 py-1.5 text-xs font-semibold glass text-rose-300 hover:text-white cursor-pointer transition-colors"
+            >
+              Clear
+            </button>
+          )}
         </div>
       </div>
     </div>

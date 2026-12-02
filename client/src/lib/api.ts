@@ -1,5 +1,6 @@
 import type {
   AppNotification,
+  BlockedUser,
   ChatMessage,
   CreatePinBody,
   DmMessage,
@@ -13,6 +14,8 @@ import type {
   PinSummary,
   RadarReport,
   RegisterBody,
+  ReportBody,
+  UpdatePinBody,
   UserLite,
   UserProfile,
 } from '@shared/types';
@@ -48,6 +51,7 @@ export const api = {
   updateMe: (patch: Partial<{ name: string; bio: string; statusLine: string; openToMeet: boolean; interests: string[] }>) =>
     request<{ user: Me }>('/api/me', { method: 'PATCH', body: patch }),
   beacon: (lat: number, lng: number) => request<{ ok: true }>('/api/me/location', { method: 'POST', body: { lat, lng } }),
+  myPins: () => request<{ hosted: PinSummary[]; joined: PinSummary[] }>('/api/me/pins'),
 
   /* pins */
   pins: (bbox?: string, category?: string) => {
@@ -59,15 +63,26 @@ export const api = {
   },
   pin: (id: string) => request<{ pin: PinDetail }>(`/api/pins/${id}`),
   createPin: (body: CreatePinBody) => request<{ pin: PinSummary }>('/api/pins', { method: 'POST', body }),
+  updatePin: (id: string, body: UpdatePinBody) => request<{ pin: PinSummary }>(`/api/pins/${id}`, { method: 'PATCH', body }),
   deletePin: (id: string) => request<{ ok: true }>(`/api/pins/${id}`, { method: 'DELETE' }),
   joinPin: (id: string) => request<{ pin: PinSummary }>(`/api/pins/${id}/join`, { method: 'POST' }),
   leavePin: (id: string) => request<{ pin: PinSummary }>(`/api/pins/${id}/leave`, { method: 'POST' }),
-  messages: (pinId: string) => request<{ messages: ChatMessage[] }>(`/api/pins/${pinId}/messages`),
+  messages: (pinId: string, before?: number) => {
+    const qs = before ? `?before=${before}` : '';
+    return request<{ messages: ChatMessage[] }>(`/api/pins/${pinId}/messages${qs}`);
+  },
   sendMessage: (pinId: string, body: string) =>
     request<{ message: ChatMessage }>(`/api/pins/${pinId}/messages`, { method: 'POST', body: { body } }),
 
   /* discovery */
-  explore: (when: string) => request<{ items: ExploreItem[] }>(`/api/explore?when=${when}`),
+  explore: (when: string, coords?: { lat: number; lng: number } | null) => {
+    const params = new URLSearchParams({ when });
+    if (coords) {
+      params.set('lat', String(coords.lat));
+      params.set('lng', String(coords.lng));
+    }
+    return request<{ items: ExploreItem[] }>(`/api/explore?${params.toString()}`);
+  },
   radar: (bbox: string) => request<{ report: RadarReport }>(`/api/radar?bbox=${bbox}`),
 
   /* social */
@@ -77,10 +92,14 @@ export const api = {
   wave: (userId: string) => request<{ state: FriendState }>('/api/friends/request', { method: 'POST', body: { userId } }),
   respond: (userId: string, accept: boolean) =>
     request<{ state: FriendState }>('/api/friends/respond', { method: 'POST', body: { userId, accept } }),
+  unfriend: (userId: string) => request<{ state: FriendState }>(`/api/friends/${userId}`, { method: 'DELETE' }),
 
   /* direct messages */
   dmThreads: () => request<{ threads: DmThread[] }>('/api/dm'),
-  dmMessages: (userId: string) => request<{ user: UserLite; messages: DmMessage[] }>(`/api/dm/${userId}`),
+  dmMessages: (userId: string, before?: number) => {
+    const qs = before ? `?before=${before}` : '';
+    return request<{ user: UserLite; messages: DmMessage[] }>(`/api/dm/${userId}${qs}`);
+  },
   dmSend: (userId: string, body: string) =>
     request<{ message: DmMessage }>(`/api/dm/${userId}`, { method: 'POST', body: { body } }),
   dmRead: (userId: string) => request<{ ok: true }>(`/api/dm/${userId}/read`, { method: 'POST' }),
@@ -88,4 +107,10 @@ export const api = {
   /* notifications */
   notifications: () => request<{ notifications: AppNotification[] }>('/api/notifications'),
   markRead: () => request<{ ok: true }>('/api/notifications/read', { method: 'POST' }),
+
+  /* trust & safety */
+  blocks: () => request<{ blocks: BlockedUser[] }>('/api/me/blocks'),
+  blockUser: (userId: string) => request<{ ok: true }>(`/api/users/${userId}/block`, { method: 'POST' }),
+  unblockUser: (userId: string) => request<{ ok: true }>(`/api/users/${userId}/block`, { method: 'DELETE' }),
+  report: (body: ReportBody) => request<{ ok: true; hiddenPinId?: string }>('/api/reports', { method: 'POST', body }),
 };

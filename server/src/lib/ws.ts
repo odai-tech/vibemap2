@@ -6,6 +6,7 @@ import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import { sessionUserId } from './auth.ts';
+import { isBlockedBetween } from './repo.ts';
 import { config } from '../config.ts';
 import type { ClientEvent, ServerEvent } from '../../../shared/types.ts';
 
@@ -24,9 +25,13 @@ export function onlineCount(): number {
   return new Set([...clients].map((c) => c.userId)).size;
 }
 
-export function broadcast(event: ServerEvent): void {
+export function broadcast(event: ServerEvent, actorId?: string): void {
   const payload = JSON.stringify(event);
-  for (const c of clients) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(payload);
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (actorId && actorId !== c.userId && isBlockedBetween(actorId, c.userId)) continue;
+    c.ws.send(payload);
+  }
 }
 
 export function toUser(userId: string, event: ServerEvent): void {
@@ -36,10 +41,12 @@ export function toUser(userId: string, event: ServerEvent): void {
   }
 }
 
-export function toRoom(pinId: string, event: ServerEvent): void {
+export function toRoom(pinId: string, event: ServerEvent, actorId?: string): void {
   const payload = JSON.stringify(event);
   for (const c of clients) {
-    if (c.subs.has(pinId) && c.ws.readyState === WebSocket.OPEN) c.ws.send(payload);
+    if (!c.subs.has(pinId) || c.ws.readyState !== WebSocket.OPEN) continue;
+    if (actorId && actorId !== c.userId && isBlockedBetween(actorId, c.userId)) continue;
+    c.ws.send(payload);
   }
 }
 

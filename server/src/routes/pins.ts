@@ -7,9 +7,12 @@ import { asRecord, num, oneOf, optNum, optStr, str, strArray } from '../lib/vali
 import {
   activePinRows,
   attendeeCount,
+  blockedIdsFor,
   chatMessages,
+  isBlockedBetween,
   isPinActive,
   memberPreview,
+  reportedPinIdsFor,
   toChatMessage,
   toLite,
   toPinSummaries,
@@ -32,7 +35,9 @@ function getActivePin(id: string): PinRow {
 export function pinRoutes(app: App): void {
   app.get('/api/pins', (ctx) => {
     const userId = requireAuth(ctx);
-    let rows = activePinRows();
+    const blocked = blockedIdsFor(userId);
+    const hidden = reportedPinIdsFor(userId);
+    let rows = activePinRows().filter((r) => !blocked.has(r.author_id) && !hidden.has(r.id));
 
     const bbox = ctx.query.get('bbox');
     if (bbox) {
@@ -95,20 +100,77 @@ export function pinRoutes(app: App): void {
     q('INSERT INTO pin_members (pin_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, userId, now);
 
     const pin = toPinSummary(q('SELECT * FROM pins WHERE id = ?').get(id) as unknown as PinRow, userId);
-    broadcast({ t: 'pin:new', pin });
+    broadcast({ t: 'pin:new', pin }, userId);
     return { pin };
+  });
+
+  app.patch('/api/pins/:id', (ctx) => {
+    const userId = requireAuth(ctx);
+    const row = getActivePin(ctx.params.id);
+    if (row.author_id !== userId) throw new HttpError(403, 'Only the host can edit this pin');
+
+    const body = asRecord(ctx.body);
+    const title = body.title !== undefined ? str(body.title, 'title', { min: 3, max: 70 }) : row.title;
+    const description =
+      body.description !== undefined ? optStr(body.description, 'description', { max: 400 }) : row.description;
+    const tags =
+      body.tags !== undefined
+        ? strArray(body.tags, 'tags', { maxItems: 6, maxLen: 24 })
+        : (JSON.parse(row.tags) as string[]);
+    const startsAt =
+      body.startsAt !== undefined
+        ? optNum(body.startsAt, 'startsAt', { min: Date.now() - 3600_000, max: Date.now() + 30 * 86400_000 })
+        : row.starts_at;
+    let capacity = body.capacity !== undefined ? optNum(body.capacity, 'capacity', { min: 2, max: 500 }) : row.capacity;
+
+    if (row.type === 'TABLE') {
+      if (capacity === null) capacity = row.capacity ?? 6;
+      if (capacity > 8) throw new HttpError(400, 'Tables keep it intimate — max 8 seats');
+    }
+    const currentCount = attendeeCount(row.id);
+    if (capacity !== null && capacity < currentCount) {
+      throw new HttpError(400, `Cannot lower capacity below ${currentCount} current attendees`);
+    }
+
+    q('UPDATE pins SET title = ?, description = ?, tags = ?, starts_at = ?, capacity = ? WHERE id = ?').run(
+      title,
+      description,
+      JSON.stringify(tags),
+      startsAt,
+      capacity,
+      row.id,
+    );
+
+    const updated = toPinSummary(q('SELECT * FROM pins WHERE id = ?').get(row.id) as unknown as PinRow, userId);
+    broadcast(
+      {
+        t: 'pin:update',
+        pinId: row.id,
+        attendees: updated.attendees,
+        memberPreview: updated.memberPreview,
+        pin: updated,
+      },
+      userId,
+    );
+    return { pin: updated };
   });
 
   app.get('/api/pins/:id', (ctx) => {
     const userId = requireAuth(ctx);
     const row = getActivePin(ctx.params.id);
+    if (row.author_id !== userId && isBlockedBetween(userId, row.author_id)) {
+      throw new HttpError(403, 'Unavailable');
+    }
+    const blocked = blockedIdsFor(userId);
     const summary = toPinSummary(row, userId);
     const members = (
       q(
         `SELECT u.id, u.handle, u.name, u.verified FROM pin_members m JOIN users u ON u.id = m.user_id
          WHERE m.pin_id = ? ORDER BY m.joined_at ASC LIMIT 50`,
       ).all(row.id) as Array<{ id: string; handle: string; name: string; verified: number }>
-    ).map(toLite);
+    )
+      .filter((m) => !blocked.has(m.id))
+      .map(toLite);
     return {
       pin: {
         ...summary,
@@ -135,6 +197,9 @@ export function pinRoutes(app: App): void {
     const userId = requireAuth(ctx);
     rateLimit(`join:${userId}`, 30, 10 * 60_000);
     const row = getActivePin(ctx.params.id);
+    if (row.author_id !== userId && isBlockedBetween(userId, row.author_id)) {
+      throw new HttpError(403, 'Cannot join this vibe');
+    }
 
     if (q('SELECT 1 AS x FROM pin_members WHERE pin_id = ? AND user_id = ?').get(row.id, userId)) {
       return { pin: toPinSummary(row, userId) };
@@ -166,10 +231,15 @@ export function pinRoutes(app: App): void {
   /* ----- chat ----- */
 
   app.get('/api/pins/:id/messages', (ctx) => {
-    requireAuth(ctx);
+    const userId = requireAuth(ctx);
     const row = getActivePin(ctx.params.id);
+    if (row.author_id !== userId && isBlockedBetween(userId, row.author_id)) {
+      throw new HttpError(403, 'Unavailable');
+    }
+    const blocked = blockedIdsFor(userId);
     const before = Number(ctx.query.get('before') || Date.now() + 1);
-    return { messages: chatMessages(row.id, before) };
+    const msgs = chatMessages(row.id, before).filter((m) => !blocked.has(m.user.id));
+    return { messages: msgs };
   });
 
   app.post('/api/pins/:id/messages', (ctx) => {
@@ -189,7 +259,7 @@ export function pinRoutes(app: App): void {
       Date.now(),
     );
     const message = toChatMessage(q('SELECT * FROM messages WHERE id = ?').get(id) as never);
-    toRoom(row.id, { t: 'chat', message });
+    toRoom(row.id, { t: 'chat', message }, userId);
     return { message };
   });
 }
