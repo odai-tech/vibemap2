@@ -17,6 +17,12 @@
 
 _Update this block before finishing a session._
 
+- **2026-12-02 — Git Backup + Cloud CI Safety Net:**
+  - Fixed stray `can ` prefix on line 1 of `client/src/styles.css`.
+  - Added `.github/workflows/ci.yml` (Node 24: `npm ci`, `npm run check`, `npm test`, `npm run build` on PRs and pushes) so changes are verified in the cloud before merging to `main`.
+  - **Verified (`2026-12-02`):** `npm run check` (0 errors), `npm test` (3/3 passed), `npm run build` (`vite build` succeeded), and pushed to `origin/main`.
+  - **Next:** Develop new features on branches (`git switch -c feat/...`) + PRs rather than `main`; for off-Mac hosting of the persistent Node + SQLite + WebSocket server, deploy to a container host (Railway / Fly.io) with separate staging and production environments.
+
 - **2026-11-26 — Full-stack Trust & Safety, Clustering, Host Editing, Discovery, and Bundle Optimization:**
   - **Trust & Safety (`server/src/routes/safety.ts`, `db.ts`, `repo.ts`, `ReportDialog.tsx`):** Added `user_blocks` and `reports` SQLite tables + `GET /api/me/blocks`, `POST/DELETE /api/users/:id/block`, and `POST /api/reports` (`pin` | `user` | `message` | `dm`). Blocking removes mutual friendships/hosted pin memberships and filters blocked users across `/api/pins`, `/api/explore`, `/api/radar`, `/api/people`, `/api/friends`, `/api/dm`, pin chat, and live WebSockets (`ws.ts`). Reporting a pin immediately hides it from the reporter. Added native `<dialog>` `ConfirmDialog` (`bits.tsx`) and `ReportDialog.tsx` across `PinDetail`, `UserProfileSheet`, `MessagesSheet`, and `ProfilePanel` unblock management.
   - **Production CSP & Lazy Map Loading (`server/src/lib/http.ts`, `App.tsx`):** Fixed production `Content-Security-Policy` to allow Esri tile origins (`https://server.arcgisonline.com https://*.arcgisonline.com`) and `ws:`/`wss:` WebSockets. Code-split `MapView` via `React.lazy` so `Welcome` loads without downloading the 1 MB `maplibre-gl` chunk.
